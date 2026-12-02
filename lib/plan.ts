@@ -72,11 +72,25 @@ export function createEmptyPlan(): PlanRecord {
     receipts: [row("Kvalitetschef"), row("Beställare")], approvalName: "", approvalDate: "",
   };
 }
-export function loadPlans(): PlanRecord[] {
-  if (typeof window === "undefined") return [];
-  try { const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) as PlanRecord[] : []; } catch { return []; }
+/** Per-user key so plans from different MagicGate sessions do not overwrite each other. */
+export function plansStorageKey(ownerEmail?: string | null) {
+  const email = ownerEmail?.trim().toLowerCase();
+  return email ? `${STORAGE_KEY}::${email}` : STORAGE_KEY;
 }
-export function savePlans(plans: PlanRecord[]) { localStorage.setItem(STORAGE_KEY, JSON.stringify(plans)); }
+
+export function loadPlans(ownerEmail?: string | null): PlanRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(plansStorageKey(ownerEmail));
+    return raw ? (JSON.parse(raw) as PlanRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePlans(plans: PlanRecord[], ownerEmail?: string | null) {
+  localStorage.setItem(plansStorageKey(ownerEmail), JSON.stringify(plans));
+}
 export function statusLabel(status: ChecklistStatus) {
   switch (status) {
     case "ok": return "1 – Godkänt";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Download,
@@ -9,6 +9,7 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
+import { loadSession } from "@/lib/auth";
 import {
   createEmptyPlan,
   loadPlans,
@@ -33,11 +34,27 @@ export function PlanApp() {
   const [view, setView] = useState<View>("home");
   const [active, setActive] = useState<KvalitetsplanRecord | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  const activeRef = useRef<KvalitetsplanRecord | null>(null);
+  const plansRef = useRef<KvalitetsplanRecord[]>([]);
+  const ownerRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setPlans(loadPlans());
+    const session = loadSession();
+    const email = session?.email ?? null;
+    ownerRef.current = email;
+    const loaded = loadPlans(email);
+    setPlans(loaded);
+    plansRef.current = loaded;
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  useEffect(() => {
+    plansRef.current = plans;
+  }, [plans]);
 
   const progress = useMemo(
     () => (active ? planProgress(active) : null),
@@ -45,27 +62,34 @@ export function PlanApp() {
   );
 
   function persist(next: KvalitetsplanRecord[]) {
+    plansRef.current = next;
     setPlans(next);
-    savePlans(next);
+    savePlans(next, ownerRef.current);
   }
 
   function startNew() {
     const plan = createEmptyPlan();
+    activeRef.current = plan;
     setActive(plan);
     setView("edit");
   }
 
   function openPlan(plan: KvalitetsplanRecord) {
+    activeRef.current = plan;
     setActive(plan);
     setView("edit");
   }
 
   function updateProject<K extends keyof ProjectInfo>(key: K, value: ProjectInfo[K]) {
-    if (!active) return;
-    setActive({
-      ...active,
-      updatedAt: new Date().toISOString(),
-      project: { ...active.project, [key]: value },
+    setActive((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        project: { ...prev.project, [key]: value },
+      };
+      activeRef.current = next;
+      return next;
     });
   }
 
@@ -73,30 +97,38 @@ export function PlanApp() {
     id: string,
     patch: Partial<{ status: ChecklistStatus; date: string; sign: string; note: string }>,
   ) {
-    if (!active) return;
-    setActive({
-      ...active,
-      updatedAt: new Date().toISOString(),
-      checklist: active.checklist.map((item) =>
-        item.id === id ? { ...item, ...patch } : item,
-      ),
+    setActive((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        checklist: prev.checklist.map((item) =>
+          item.id === id ? { ...item, ...patch } : item,
+        ),
+      };
+      activeRef.current = next;
+      return next;
     });
   }
 
   function saveActive() {
-    if (!active) return;
-    const next = [...plans.filter((p) => p.id !== active.id), active].sort(
-      (a, b) => b.updatedAt.localeCompare(a.updatedAt),
-    );
+    const current = activeRef.current;
+    if (!current) return;
+    const next = [
+      ...plansRef.current.filter((p) => p.id !== current.id),
+      current,
+    ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     persist(next);
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 1600);
   }
 
   function deleteActive() {
-    if (!active) return;
+    const current = activeRef.current;
+    if (!current) return;
     if (!confirm("Ta bort denna kvalitetsplan?")) return;
-    persist(plans.filter((p) => p.id !== active.id));
+    persist(plansRef.current.filter((p) => p.id !== current.id));
+    activeRef.current = null;
     setActive(null);
     setView("home");
   }
